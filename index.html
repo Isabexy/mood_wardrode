@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>心情衣橱</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- 顶部条 -->
+  <header class="topbar">
+    <div class="top-left">
+      <button id="backBtn" class="pill-btn back-btn" type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>返回</span>
+      </button>
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">心情衣橱</span>
+      </div>
+    </div>
+
+    <nav class="main-nav" id="mainNav" aria-label="页面导航">
+      <button class="nav-chip" data-go="#/首页" type="button"><span class="chip-ic" data-ic="house"></span>首页</button>
+      <button class="nav-chip" data-go="#/换装间" type="button"><span class="chip-ic" data-ic="wardrobe"></span>换装间</button>
+      <button class="nav-chip" data-go="#/心情天气" type="button"><span class="chip-ic" data-ic="mood"></span>心情天气</button>
+      <button class="nav-chip" data-go="#/日记本" type="button"><span class="chip-ic" data-ic="diary"></span>日记本</button>
+      <button class="nav-chip" data-go="#/小目标" type="button"><span class="chip-ic" data-ic="goal"></span>小目标</button>
+    </nav>
+
+    <div class="top-right">
+      <button id="diagBtn" class="settings-btn" type="button" title="小屋设置" aria-label="小屋设置">
+        <span data-ic="gear"></span><span>小屋设置</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 舞台：所有独立页面 -->
+  <main class="stage" id="stage">
+
+    <!-- ============ 首页：房间全景入口 ============ -->
+    <section class="page" id="pageMain" data-route="#/首页">
+      <div class="main-wrap">
+        <div class="scene-frame" id="mainScene">
+          <div class="scene-svg" id="mainSceneSvg"></div>
+          <div class="scene-hints" id="mainSceneHints"></div>
+          <div class="scene-greeting">
+            <div class="greet-tag">我的小屋</div>
+            <div class="greet-text" id="mainGreet">今天也要元气满满呀</div>
+          </div>
+        </div>
+        <div class="main-quick">
+          <button class="quick-chip" data-go="#/心情天气" type="button"><span data-ic="mood"></span><b id="mainMoodLabel">开心 · 晴天</b></button>
+          <button class="quick-chip" data-go="#/换装间" type="button"><span data-ic="wardrobe"></span><b id="mainOutfitLabel">去换装间</b></button>
+          <button class="quick-chip" data-go="#/日记本" type="button"><span data-ic="diary"></span><b>写日记</b></button>
+          <button class="quick-chip" data-go="#/小目标" type="button"><span data-ic="goal"></span><b>小目标</b></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 换装间：全屏试衣间 ============ -->
+    <section class="page" id="pageWardrobe" data-route="#/换装间">
+      <div class="wardrobe-wrap">
+        <div class="fitting-pane">
+          <div class="pane-title"><span class="tag-sticker">试衣间</span><span class="pane-sub" id="fitSub">今天穿哪一套好呢</span></div>
+          <div class="pose-tabs" id="poseTabs" aria-label="人物姿态"></div>
+          <div class="fitting-stage" id="fittingStage">
+            <div class="fitting-decor" id="fittingDecor"></div>
+            <div class="figure-host" id="wardrobeFigure"></div>
+            <div class="bubble-host" id="wardrobeBubble"></div>
+          </div>
+          <div class="fit-actions">
+            <button class="fit-act" id="randomBtn" type="button"><span class="fa-ic fa-pink" data-ic="shuffle"></span>随机搭配</button>
+            <button class="fit-act" id="resetBtn" type="button"><span class="fa-ic fa-mint" data-ic="reset"></span>重置搭配</button>
+            <button class="fit-act" id="recordBtn" type="button"><span class="fa-ic fa-lemon" data-ic="camera"></span>记录穿搭</button>
+          </div>
+        </div>
+        <div class="closet-pane">
+          <div class="closet-head">
+            <div class="pane-title"><span class="tag-sticker tag-lilac">小衣橱</span><span class="closet-star-bar" id="closetStarBar">可用星光 0 ｜ 已点亮 0</span></div>
+            <div class="cat-tabs" id="catTabs"></div>
+          </div>
+          <div class="item-grid" id="itemGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 心情天气：真实天气场景 + 票根 + 紧凑贴纸栏 ============ -->
+    <section class="page" id="pageMood" data-route="#/心情天气">
+      <div class="mood-wrap">
+        <div class="mood-console">
+          <div class="weather-stage" id="weatherStage">
+            <div class="weather-sky" id="weatherSky"></div>
+            <div class="weather-ticket">
+              <span class="wt-tape"></span>
+              <div class="wt-head"><span class="wt-emblem" id="weatherEmblem"></span><span class="wt-weather" id="roWeather">晴天</span></div>
+              <div class="wt-mood" id="roMood">开心</div>
+              <div class="wt-phrase" id="roPhrase">今天的风都是甜的</div>
+            </div>
+            <div class="weather-figure" id="moodFigure"></div>
+          </div>
+          <div class="mood-grid" id="moodGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 日记本：4 种独立手账版式 ============ -->
+    <section class="page" id="pageDiary" data-route="#/日记本">
+      <div class="diary-wrap">
+        <div class="book" id="diaryBook">
+          <div class="book-topbar">
+            <span class="tag-sticker tag-lemon" id="diaryPageTag">今日心情开页</span>
+            <span class="book-num" id="diaryPageNum">1 / 4</span>
+          </div>
+          <div class="book-spread" id="diarySpread"></div>
+          <div class="book-controls">
+            <button class="act-btn act-mint" id="diaryPrev" type="button"><span data-ic="left"></span>上一页</button>
+            <div class="book-dots" id="diaryDots"></div>
+            <button class="act-btn act-pink" id="diaryNext" type="button">下一页<span data-ic="right"></span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 小目标：贴纸墙（左右双栏） ============ -->
+    <section class="page" id="pageGoals" data-route="#/小目标">
+      <div class="goals-wrap">
+        <div class="goals-board">
+          <aside class="goals-side">
+            <div class="goals-head">
+              <span class="tag-sticker tag-coral">小目标贴纸墙</span>
+              <span class="pane-sub">一点点完成，也很了不起</span>
+            </div>
+            <div class="goal-input-row">
+              <input id="goalInput" class="goal-input" type="text" maxlength="40" placeholder="写下一个今天想做的小事">
+              <button class="act-btn act-pink" id="goalAdd" type="button"><span data-ic="plus"></span>贴上去</button>
+            </div>
+            <div class="goal-progress">
+              <div class="gp-label">完成进度 <b id="goalProgress">0 / 0</b></div>
+              <div class="gp-track"><div class="gp-fill" id="goalFill"></div></div>
+            </div>
+            <div class="goal-stats" id="goalStats"></div>
+            <div class="goal-tip-box"><span data-ic="spark"></span><span>点一下贴纸上的圆圈就算完成，完成后会有小星光哦</span></div>
+          </aside>
+          <div class="goal-wall" id="goalWall"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 天气粒子层（代码生成，无图片） -->
+    <canvas id="fxCanvas" class="fx-canvas"></canvas>
+  </main>
+
+  <!-- 小屋设置面板（状态信息与清空按钮） -->
+  <div class="diag-panel" id="diagPanel" aria-hidden="true">
+    <div class="diag-title">小屋设置 <button class="diag-close" id="diagClose" type="button">✕</button></div>
+    <div class="diag-row"><span>今日天气</span><b id="dWeather">晴天</b></div>
+    <div class="diag-row"><span>小屋氛围</span><b id="dParticles">暖洋洋</b></div>
+    <div class="diag-row"><span>今日穿搭</span><b id="dLayers">齐整可爱</b></div>
+    <button class="diag-clear" id="clearDataBtn" type="button">清空小屋数据</button>
+  </div>
+
+  <!-- 删除二次确认弹窗 -->
+  <div class="confirm-mask" id="confirmMask" aria-hidden="true">
+    <div class="confirm-card">
+      <div class="confirm-face" data-ic="ask"></div>
+      <div class="confirm-text" id="confirmText">要删掉它吗？</div>
+      <div class="confirm-btns">
+        <button class="act-btn act-mint" id="confirmNo" type="button">再想想</button>
+        <button class="act-btn act-pink" id="confirmYes" type="button">删掉吧</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 星光解锁弹窗（星光不足 / 确认兑换两种模式） -->
+  <div class="confirm-mask" id="unlockMask" aria-hidden="true">
+    <div class="confirm-card unlock-card">
+      <div class="confirm-face unlock-face" id="unlockFace" data-ic="lock"></div>
+      <div class="confirm-text" id="unlockText"></div>
+      <div class="confirm-btns" id="unlockBtns"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/figure.js"></script>
+<script src="js/rooms.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
