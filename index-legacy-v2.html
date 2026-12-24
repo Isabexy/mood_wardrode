@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>心情衣橱 · 天气日记</title>
+<style>
+/* ============ 基础与配色变量 ============ */
+:root {
+  --ink: #4a4340;
+  --ink-soft: #8b817c;
+  --line: #eae2dc;
+  --card: #ffffff;
+  --card-soft: #faf6f2;
+  --accent: #e6a17a;
+  --accent-deep: #d48860;
+  --accent-soft: #fbe9dd;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 8px 28px rgba(120, 96, 82, .08);
+  --bg-weather: #fff6e0; /* 由 JS 按当前天气覆盖 */
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: #f3ede7;
+  overflow: hidden; /* 横屏整页，右侧面板内部滚动 */
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; }
+
+/* ============ 横屏主布局：左 60% 场景 / 右 40% 面板 ============ */
+.app {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  padding: 16px;
+  gap: 16px;
+}
+.scene {
+  flex: 0 0 60%;
+  min-width: 0;
+  position: relative;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--bg-weather);
+  transition: background 1s ease;
+}
+.panel {
+  flex: 1 1 40%;
+  min-width: 0;
+  background: var(--card);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  overflow-y: auto;      /* 面板内容可滚动 */
+  padding: 22px 20px 30px;
+  scrollbar-width: thin;
+  scrollbar-color: #e3d8cf transparent;
+}
+.panel::-webkit-scrollbar { width: 7px; }
+.panel::-webkit-scrollbar-thumb { background: #e3d8cf; border-radius: 10px; }
+
+/* ============ 左侧场景区：固定图层顺序 ============ */
+/* DOM 顺序 = 图层顺序：背景 → 天气粒子 → 人物底图 → 下装 → 上衣 → 鞋子 → 发型 → 配饰 */
+.layer { position: absolute; inset: 0; }
+.layer-bg {
+  z-index: 1;
+  display: flex; align-items: center; justify-content: center;
+  transition: background 1s ease;
+}
+.layer-bg .asset-img { width: 100%; height: 100%; object-fit: cover; }
+.layer-particles { z-index: 2; pointer-events: none; }
+
+/* 人物 + 服装叠加区，居中，占场景的主体 */
+.figure {
+  position: absolute;
+  z-index: 3;
+  left: 50%; top: 54%;
+  transform: translate(-50%, -50%);
+  width: min(46%, 320px);
+  height: 78%;
+}
+.figure .layer { inset: 0; pointer-events: none; }
+
+/* 通用素材槽：占位层在下，真实图片在上（加载成功即覆盖占位） */
+.slot { position: relative; display: block; width: 100%; height: 100%; }
+.slot-ph {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px;
+  background: var(--ph, #eee4da);
+  color: rgba(74, 67, 64, .78);
+  border: 2px dashed rgba(74, 67, 64, .18);
+  border-radius: 12px;
+  text-align: center;
+  padding: 6px;
+  overflow: hidden;
+}
+.slot-ph .ph-name { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.slot-ph .ph-file { font-size: 10px; opacity: .65; word-break: break-all; line-height: 1.2; }
+.asset-img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: contain;
+  display: none; /* 默认不显示，加载成功才覆盖占位块，杜绝裂图 */
+}
+.asset-img.is-loaded { display: block; }
+/* 图片加载成功 → 隐藏占位层，避免透明服装图透出占位文字 */
+.slot.has-img .slot-ph { display: none; }
+
+/* 各服装图层与人物底图共用 600×900 透明画布，铺满叠加即严丝合缝对齐 */
+.layer-base   { z-index: 3; }
+.layer-bottom { z-index: 4; }
+.layer-top    { z-index: 5; }
+.layer-shoes  { z-index: 6; }
+.layer-hair   { z-index: 7; }
+.layer-accessory { z-index: 8; }
+.layer-base .slot { border-radius: 0; }
+.layer-base .slot-ph { border-radius: 26px 26px 18px 18px; }
+
+/* 顶部天气 / 心情标签 */
+.stage-tags {
+  position: absolute; z-index: 10;
+  top: 18px; left: 18px; right: 18px;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 10px; pointer-events: none;
+}
+.tag {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(255, 255, 255, .82);
+  backdrop-filter: blur(8px);
+  border-radius: 999px;
+  padding: 8px 15px;
+  font-size: 13px; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(120, 96, 82, .1);
+}
+.tag .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.tag-sub { font-size: 11px; color: var(--ink-soft); font-weight: 400; }
+.stage-caption {
+  position: absolute; z-index: 10; bottom: 16px; left: 0; right: 0;
+  text-align: center; font-size: 12px; color: rgba(74, 67, 64, .55);
+  pointer-events: none;
+}
+
+/* ============ 右侧面板通用区块 ============ */
+.sec { margin-bottom: 24px; }
+.sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 12px;
+}
+.sec-title { font-size: 15px; font-weight: 700; letter-spacing: .5px; }
+.sec-sub { font-size: 11px; color: var(--ink-soft); }
+.mini-btn {
+  font-size: 11px; color: var(--ink-soft);
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 4px 10px; transition: all .2s;
+}
+.mini-btn:hover { color: var(--accent-deep); border-color: var(--accent); background: var(--accent-soft); }
+
+/* 心情选择区 */
+.mood-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.mood-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 6px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-soft);
+  transition: all .22s ease;
+}
+.mood-btn:hover { transform: translateY(-2px); border-color: var(--accent); }
+.mood-btn.active {
+  border-color: var(--accent-deep);
+  background: var(--accent-soft);
+  box-shadow: 0 4px 14px rgba(212, 136, 96, .18);
+}
+.mood-icon {
+  width: 44px; height: 44px; border-radius: 50%;
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: rgba(74,67,64,.7);
+}
+.mood-icon .slot-ph { border-radius: 50%; border: none; }
+.mood-icon .asset-img { border-radius: 50%; }
+.mood-label { font-size: 12px; font-weight: 600; }
+.mood-weather-name { font-size: 10px; color: var(--ink-soft); }
+
+/* 心情历史 */
+.history-wrap { margin-top: 12px; }
+.history-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
+.history-chip {
+  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--card-soft);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.history-chip .swatch { width: 7px; height: 7px; border-radius: 50%; }
+.history-empty { font-size: 11px; color: #b8aea7; }
+
+/* 小目标区 */
+.goal-input-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.goal-input {
+  flex: 1; min-width: 0;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px; font-size: 13px;
+  background: var(--card-soft);
+  outline: none; transition: border-color .2s;
+}
+.goal-input:focus { border-color: var(--accent); }
+.goal-add {
+  padding: 0 16px; border-radius: var(--radius-sm);
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 13px;
+  transition: background .2s, transform .15s;
+}
+.goal-add:hover { background: var(--accent-deep); }
+.goal-add:active { transform: scale(.96); }
+.goal-progress {
+  font-size: 11px; color: var(--ink-soft); margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.progress-track { flex: 1; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.progress-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #f0c48a); transition: width .35s ease; }
+.goal-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.goal-item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card-soft);
+  transition: background .2s, transform .2s;
+}
+.goal-item.done { background: #f5f1ec; }
+.goal-check {
+  width: 18px; height: 18px; flex-shrink: 0;
+  accent-color: var(--accent-deep); cursor: pointer;
+}
+.goal-text { flex: 1; font-size: 13px; word-break: break-all; }
+.goal-item.done .goal-text { text-decoration: line-through; color: #b0a69f; }
+.goal-del {
+  font-size: 15px; color: #c4b8b0; padding: 0 4px; line-height: 1;
+  transition: color .2s;
+}
+.goal-del:hover { color: #d96b6b; }
+/* 完成动画：缩放 + 颜色闪烁 */
+@keyframes goalPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.03); background: #fde6d5; }
+  100% { transform: scale(1); }
+}
+.goal-item.just-done { animation: goalPop .5s ease; }
+.goal-empty { font-size: 12px; color: #b8aea7; text-align: center; padding: 10px 0; }
+
+/* 衣橱区 */
+.cat-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.cat-tab {
+  font-size: 12px; padding: 6px 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card-soft); color: var(--ink-soft);
+  transition: all .2s;
+}
+.cat-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.wardrobe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.wardrobe-item {
+  border: 1.5px solid var(--line); border-radius: var(--radius-sm);
+  padding: 8px; background: var(--card-soft);
+  transition: all .2s; text-align: center;
+}
+.wardrobe-item:hover { transform: translateY(-2px); border-color: var(--accent); }
+.wardrobe-item.active { border-color: var(--accent-deep); background: var(--accent-soft); }
+.wardrobe-swatch {
+  width: 100%; height: 54px; position: relative; overflow: hidden;
+  border-radius: 8px; margin-bottom: 6px;
+}
+.wardrobe-swatch .slot-ph { border-radius: 8px; }
+/* 服装为 600×900 全画布透明图，按分类裁剪到对应身体部位，清晰展示款式 */
+.wardrobe-swatch .asset-img.is-loaded { object-fit: cover; object-position: center 42%; }
+.wardrobe-swatch[data-cat="hair"] .asset-img.is-loaded      { object-position: center 12%; }
+.wardrobe-swatch[data-cat="accessory"] .asset-img.is-loaded { object-position: center 14%; }
+.wardrobe-swatch[data-cat="top"] .asset-img.is-loaded       { object-position: center 40%; }
+.wardrobe-swatch[data-cat="bottom"] .asset-img.is-loaded    { object-position: center 68%; }
+.wardrobe-swatch[data-cat="shoes"] .asset-img.is-loaded     { object-position: center 90%; }
+.wardrobe-name { font-size: 11px; font-weight: 600; }
+.wardrobe-file { font-size: 9px; color: var(--ink-soft); display: block; margin-top: 2px; word-break: break-all; }
+
+/* 操作按钮行 */
+.action-row { display: flex; gap: 9px; margin-top: 6px; }
+.action-btn {
+  flex: 1; padding: 11px; border-radius: var(--radius-sm);
+  font-size: 13px; font-weight: 600;
+  border: 1.5px solid var(--line); background: var(--card-soft);
+  transition: all .2s;
+}
+.action-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.action-btn:hover { transform: translateY(-2px); }
+.action-btn.primary:hover { background: var(--accent-deep); }
+.action-btn:active { transform: scale(.98); }
+
+/* 竖屏提示：只提示，不阻止操作 */
+.rotate-tip {
+  display: none;
+  position: fixed; z-index: 999;
+  left: 50%; bottom: 16px; transform: translateX(-50%);
+  background: rgba(74, 67, 64, .86); color: #fff;
+  padding: 8px 16px; border-radius: 999px; font-size: 12px;
+  pointer-events: none; white-space: nowrap;
+}
+@media (orientation: portrait) {
+  .rotate-tip { display: block; }
+}
+/* 窄屏时缩小场景人物以适配 */
+@media (max-width: 900px) {
+  .app { padding: 10px; gap: 10px; }
+  .panel { padding: 16px 14px 24px; }
+  .mood-grid, .wardrobe-grid { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="rotate-tip">↻ 请横屏游玩，体验更佳（仍可继续操作）</div>
+
+<div class="app">
+  <!-- ============ 左侧：角色场景区（60%） ============ -->
+  <section class="scene" id="scene" aria-label="角色场景区">
+    <!-- 1. 天气背景层 -->
+    <div class="layer layer-bg" id="layerBg">
+      <div class="slot" style="width:100%;height:100%">
+        <div class="slot-ph" id="bgPh" style="--ph:#fff6e0">
+          <span class="ph-name" id="bgName">晴天背景</span>
+          <span class="ph-file" id="bgFile">sunny_bg.png</span>
+        </div>
+        <img class="asset-img" id="bgImg" src="assets/weather/sunny_bg.png" alt="天气背景">
+      </div>
+    </div>
+    <!-- 2. 天气粒子层（Canvas 代码生成，不使用图片） -->
+    <canvas class="layer layer-particles" id="particles"></canvas>
+
+    <!-- 3~8. 人物底图 + 服装图层（DOM 顺序即图层顺序） -->
+    <div class="figure" id="figure">
+      <!-- 3. 人物底图 -->
+      <div class="layer layer-base">
+        <div class="slot">
+          <div class="slot-ph" style="--ph:#f0e0d2">
+            <span class="ph-name">人物底图</span>
+            <span class="ph-file">base.png</span>
+          </div>
+          <img class="asset-img" src="assets/characters/base.png" alt="人物底图">
+        </div>
+      </div>
+      <!-- 4. 下装 -->
+      <div class="layer layer-bottom">
+        <div class="slot" id="slotBottom"></div>
+      </div>
+      <!-- 5. 上衣 -->
+      <div class="layer layer-top">
+        <div class="slot" id="slotTop"></div>
+      </div>
+      <!-- 6. 鞋子 -->
+      <div class="layer layer-shoes">
+        <div class="slot" id="slotShoes"></div>
+      </div>
+      <!-- 7. 发型 -->
+      <div class="layer layer-hair">
+        <div class="slot" id="slotHair"></div>
+      </div>
+      <!-- 8. 配饰 -->
+      <div class="layer layer-accessory">
+        <div class="slot" id="slotAccessory"></div>
+      </div>
+    </div>
+
+    <!-- 顶部天气/心情标签 -->
+    <div class="stage-tags">
+      <div class="tag"><span class="dot" id="weatherDot"></span><span id="weatherLabel">晴天</span><span class="tag-sub" id="weatherEn">sunny</span></div>
+      <div class="tag"><span>心情</span><span id="moodLabel">开心</span></div>
+    </div>
+    <div class="stage-caption">点击右侧心情与衣橱，给今天换个天气和穿搭</div>
+  </section>
+
+  <!-- ============ 右侧：控制面板（40%，可滚动） ============ -->
+  <aside class="panel" aria-label="控制面板">
+    <!-- 心情选择区 -->
+    <section class="sec">
+      <div class="sec-head">
+        <div class="sec-title">今天的心情</div>
+        <div class="sec-sub">心情决定天气</div>
+      </div>
+      <div class="mood-grid" id="moodGrid"></div>
+      <div class="history-wrap">
+        <div class="sec-head" style="margin-bottom:8px">
+          <div class="sec-sub">心情历史（最近 7 条）</div>
+          <button class="mini-btn" id="clearHistoryBtn" type="button">清空历史</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </div>
+    </section>
+
+    <!-- 小目标区 -->
+    <section class="sec">
+      <div class="sec-head">
+        <div class="sec-title">小目标</div>
+        <div class="sec-sub" style="display:flex;align-items:center;gap:6px">
+          <span class="mood-icon" style="width:24px;height:24px;font-size:0">
+            <span class="slot">
+              <div class="slot-ph" style="--ph:#f4dfc8"></div>
+              <img class="asset-img" src="assets/goals/goal_icon.png" alt="目标图标">
+            </span>
+          </span>
+          <span>已完成 / 总数</span>
+        </div>
+      </div>
+      <form class="goal-input-row" id="goalForm">
+        <input class="goal-input" id="goalInput" type="text" placeholder="写下一个今天想完成的小目标…" maxlength="80" autocomplete="off">
+        <button class="goal-add" type="submit">添加</button>
+      </form>
+      <div class="goal-progress">
+        <span id="goalProgress">0 / 0</span>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+      <ul class="goal-list" id="goalList"></ul>
+    </section>
+
+    <!-- 衣橱区 -->
+    <section class="sec">
+      <div class="sec-head">
+        <div class="sec-title">心情衣橱</div>
+        <div class="sec-sub">点击换装</div>
+      </div>
+      <div class="cat-tabs" id="catTabs"></div>
+      <div class="wardrobe-grid" id="wardrobeGrid"></div>
+      <div class="action-row">
+        <button class="action-btn primary" id="randomBtn" type="button">随机搭配</button>
+        <button class="action-btn" id="resetBtn" type="button">重置搭配</button>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<script>
+/* =========================================================================
+   心情衣橱 · 天气日记 —— 纯原生实现，无外部依赖
+   所有状态集中于 state，持久化到 localStorage key: mood-wardrobe-state-v1
+   ========================================================================= */
+(function () {
+  "use strict";
+
+  /* ---------- 可修改配置：心情 → 天气映射 ---------- */
+  const MOOD_WEATHER_MAP = {
+    happy:   "sunny",    // 开心 → 晴天
+    calm:    "cloudy",   // 平静 → 多云
+    sad:     "rainy",    // 难过 → 雨天
+    anxious: "foggy",    // 焦虑 → 雾天
+    excited: "sunset",   // 兴奋 → 晚霞
+    tired:   "snowy"     // 疲惫 → 雪天
+  };
+
+  /* ---------- 素材清单（key / 相对路径 / 建议尺寸 / fallback 占位色） ----------
+     与 ASSETS_CHECKLIST.md 一一对应；所有图片均为占位，加载失败自动回退占位块 */
+  const ASSETS = {
+    "characters/base.png": { name: "人物底图", size: "600×900", ph: "#f0e0d2" },
+    // 发型
+    "clothing/hair/hair_01.png": { name: "齐刘海短发", size: "400×300", ph: "#8d6e63" },
+    "clothing/hair/hair_02.png": { name: "亚麻卷发",   size: "400×300", ph: "#d7b98e" },
+    "clothing/hair/hair_03.png": { name: "高马尾",     size: "400×300", ph: "#3f4b6b" },
+    // 上衣
+    "clothing/top/top_01.png": { name: "奶油针织衫", size: "420×360", ph: "#fff3e0" },
+    "clothing/top/top_02.png": { name: "蜜桃卫衣",   size: "420×360", ph: "#f7c5c5" },
+    "clothing/top/top_03.png": { name: "雾霾蓝衬衫", size: "420×360", ph: "#b8d0e0" },
+    // 下装
+    "clothing/bottom/bottom_01.png": { name: "浅色牛仔裤", size: "400×380", ph: "#7e9ec4" },
+    "clothing/bottom/bottom_02.png": { name: "卡其半裙",   size: "400×380", ph: "#cbb89d" },
+    "clothing/bottom/bottom_03.png": { name: "灰色阔腿裤", size: "400×380", ph: "#8b919b" },
+    // 鞋子
+    "clothing/shoes/shoes_01.png": { name: "小白鞋",   size: "360×180", ph: "#f5f5f0" },
+    "clothing/shoes/shoes_02.png": { name: "棕色短靴", size: "360×180", ph: "#9c6b4e" },
+    "clothing/shoes/shoes_03.png": { name: "红色球鞋", size: "360×180", ph: "#d96b6b" },
+    // 配饰
+    "clothing/accessory/accessory_01.png": { name: "贝雷帽",   size: "280×220", ph: "#e0a96d" },
+    "clothing/accessory/accessory_02.png": { name: "格纹围巾", size: "280×220", ph: "#e89aa0" },
+    "clothing/accessory/accessory_03.png": { name: "斜挎小包", size: "280×220", ph: "#a1887f" },
+    // 天气背景
+    "weather/sunny_bg.png":  { name: "晴天背景", size: "1280×800", ph: "#fff6e0" },
+    "weather/cloudy_bg.png": { name: "多云背景", size: "1280×800", ph: "#eef2f6" },
+    "weather/rainy_bg.png":  { name: "雨天背景", size: "1280×800", ph: "#dfe8f0" },
+    "weather/foggy_bg.png":  { name: "雾天背景", size: "1280×800", ph: "#eceef0" },
+    "weather/sunset_bg.png": { name: "晚霞背景", size: "1280×800", ph: "#ffe6d5" },
+    "weather/snowy_bg.png":  { name: "雪天背景", size: "1280×800", ph: "#eaf3fb" },
+    // 心情图标
+    "mood/happy.png":   { name: "开心", size: "160×160", ph: "#ffd66b" },
+    "mood/calm.png":    { name: "平静", size: "160×160", ph: "#a8d5ba" },
+    "mood/sad.png":     { name: "难过", size: "160×160", ph: "#9fc3e0" },
+    "mood/anxious.png": { name: "焦虑", size: "160×160", ph: "#c9c3d6" },
+    "mood/excited.png": { name: "兴奋", size: "160×160", ph: "#ffb38a" },
+    "mood/tired.png":   { name: "疲惫", size: "160×160", ph: "#c5cbd4" },
+    // 目标图标
+    "goals/goal_icon.png": { name: "目标图标", size: "96×96", ph: "#f4dfc8" }
+  };
+
+  const ASSET_ROOT = "assets/";
+  const STORAGE_KEY = "mood-wardrobe-state-v1";
+  const MAX_HISTORY = 7;
+
+  /* 情绪与天气的中文名、粒子类型、背景占位色 */
+  const MOODS = {
+    happy:   { label: "开心", weather: "sunny"  },
+    calm:    { label: "平静", weather: "cloudy" },
+    sad:     { label: "难过", weather: "rainy"  },
+    anxious: { label: "焦虑", weather: "foggy"  },
+    excited: { label: "兴奋", weather: "sunset" },
+    tired:   { label: "疲惫", weather: "snowy"  }
+  };
+  const WEATHERS = {
+    sunny:  { label: "晴天", particle: "sunny",  bg: "#fff6e0", dot: "#f4b942" },
+    cloudy: { label: "多云", particle: "cloudy", bg: "#eef2f6", dot: "#b9c6d2" },
+    rainy:  { label: "雨天", particle: "rainy",  bg: "#dfe8f0", dot: "#7ea6cc" },
+    foggy:  { label: "雾天", particle: "foggy",  bg: "#eceef0", dot: "#adb5bd" },
+    sunset: { label: "晚霞", particle: "sunset", bg: "#ffe6d5", dot: "#f08f6b" },
+    snowy:  { label: "雪天", particle: "snowy",  bg: "#eaf3fb", dot: "#a9cfe8" }
+  };
+
+  /* 衣橱分类与物品（每类 3 件，绑定素材 key） */
+  const CATEGORIES = {
+    hair:      { label: "发型", layerId: "slotHair",      items: ["hair_01", "hair_02", "hair_03"] },
+    top:       { label: "上衣", layerId: "slotTop",       items: ["top_01", "top_02", "top_03"] },
+    bottom:    { label: "下装", layerId: "slotBottom",    items: ["bottom_01", "bottom_02", "bottom_03"] },
+    shoes:     { label: "鞋子", layerId: "slotShoes",     items: ["shoes_01", "shoes_02", "shoes_03"] },
+    accessory: { label: "配饰", layerId: "slotAccessory", items: ["accessory_01", "accessory_02", "accessory_03"] }
+  };
+  const DEFAULT_OUTFIT = {
+    hair: "hair_01", top: "top_01", bottom: "bottom_01", shoes: "shoes_01", accessory: "accessory_01"
+  };
+
+  /* ---------- 唯一状态对象 ---------- */
+  const state = {
+    mood: "happy",
+    weather: "sunny",
+    outfit: Object.assign({}, DEFAULT_OUTFIT),
+    history: [],   // { mood, weather, ts }
+    goals: []      // { id, text, done }
+  };
+
+  /* 当前显示的衣橱分类（UI 态，不持久化） */
+  let activeCategory = "hair";
+
+  /* ---------- 工具函数 ---------- */
+  function assetPath(key) { return ASSET_ROOT + key; }
+  function assetInfo(key) { return ASSETS[key] || { name: key, ph: "#eee4da" }; }
+  function el(id) { return document.getElementById(id); }
+
+  /* 生成占位块 + 图片槽的 HTML（图片加载失败自动露出占位块并显示文件名） */
+  function slotHTML(key) {
+    const info = assetInfo(key);
+    const fileName = key.split("/").pop();
+    return '<div class="slot-ph" style="--ph:' + info.ph + '">' +
+             '<span class="ph-name">' + info.name + '</span>' +
+             '<span class="ph-file">' + fileName + '</span>' +
+           '</div>' +
+           '<img class="asset-img" src="' + assetPath(key) + '" alt="' + info.name + '">';
+  }
+
+  /* 统一处理所有图片的加载回退：成功才显示并隐藏占位层，失败露出占位块并显示文件名（不阻塞游戏） */
+  function bindImageFallbacks(root) {
+    (root || document).querySelectorAll("img.asset-img").forEach(function (img) {
+      function mark(ok) {
+        img.classList.toggle("is-loaded", ok);
+        const slot = img.closest(".slot");
+        if (slot) slot.classList.toggle("has-img", ok);
+      }
+      img.addEventListener("error", function () { mark(false); });
+      img.addEventListener("load", function () { mark(true); });
+      mark(!!(img.complete && img.naturalWidth > 0));
+    });
+  }
+
+  /* ---------- 持久化 ---------- */
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === "object") {
+        if (MOODS[saved.mood]) { state.mood = saved.mood; state.weather = MOOD_WEATHER_MAP[saved.mood]; }
+        if (saved.outfit && typeof saved.outfit === "object") {
+          Object.keys(CATEGORIES).forEach(function (cat) {
+            if (CATEGORIES[cat].items.indexOf(saved.outfit[cat]) !== -1) state.outfit[cat] = saved.outfit[cat];
+          });
+        }
+        if (Array.isArray(saved.history)) {
+          state.history = saved.history.filter(function (h) { return h && MOODS[h.mood]; }).slice(0, MAX_HISTORY);
+        }
+        if (Array.isArray(saved.goals)) {
+          state.goals = saved.goals.filter(function (g) { return g && typeof g.text === "string"; })
+            .map(function (g) { return { id: String(g.id), text: g.text, done: !!g.done }; });
+        }
+      }
+    } catch (e) { /* 读取失败则用默认状态 */ }
+  }
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  /* ---------- 极简 WebAudio 完成提示音（无外部文件） ---------- */
+  let audioCtx = null;
+  function playDoneTone() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(660, audioCtx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(990, audioCtx.currentTime + 0.12);
+      g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.22);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.23);
+    } catch (e) {}
+  }
+
+  /* =====================================================================
+     渲染：场景 / 心情 / 历史 / 目标 / 衣橱
+     ===================================================================== */
+  function renderScene() {
+    const w = WEATHERS[state.weather];
+    const m = MOODS[state.mood];
+    document.documentElement.style.setProperty("--bg-weather", w.bg);
+    el("layerBg").style.background = w.bg;
+    el("bgPh").style.setProperty("--ph", w.bg);
+    el("bgName").textContent = w.label + "背景";
+    el("bgFile").textContent = state.weather + "_bg.png";
+    el("bgImg").src = assetPath("weather/" + state.weather + "_bg.png");
+    el("weatherDot").style.background = w.dot;
+    el("weatherLabel").textContent = w.label;
+    el("weatherEn").textContent = state.weather;
+    el("moodLabel").textContent = m.label;
+    setParticleType(w.particle);
+    bindImageFallbacks(el("layerBg"));
+  }
+
+  /* 渲染角色身上的 5 个服装图层（占位色块 + 文件名随搭配变化） */
+  function renderFigure() {
+    Object.keys(CATEGORIES).forEach(function (cat) {
+      const itemId = state.outfit[cat];
+      const key = "clothing/" + cat + "/" + itemId + ".png";
+      const layer = el(CATEGORIES[cat].layerId);
+      layer.innerHTML = slotHTML(key);
+    });
+    bindImageFallbacks(el("figure"));
+  }
+
+  function renderMoods() {
+    const grid = el("moodGrid");
+    grid.innerHTML = "";
+    Object.keys(MOODS).forEach(function (mood) {
+      const m = MOODS[mood];
+      const key = "mood/" + mood + ".png";
+      const info = assetInfo(key);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mood-btn" + (state.mood === mood ? " active" : "");
+      btn.dataset.mood = mood;
+      btn.innerHTML =
+        '<span class="mood-icon" style="background:' + info.ph + '"><span class="slot">' + slotHTML(key) + '</span></span>' +
+        '<span class="mood-label">' + m.label + '</span>' +
+        '<span class="mood-weather-name">' + WEATHERS[MOOD_WEATHER_MAP[mood]].label + '</span>';
+      btn.addEventListener("click", function () { selectMood(mood); });
+      grid.appendChild(btn);
+    });
+    bindImageFallbacks(grid);
+  }
+
+  function renderHistory() {
+    const list = el("historyList");
+    list.innerHTML = "";
+    if (!state.history.length) {
+      list.innerHTML = '<span class="history-empty">还没有记录，选一个心情吧</span>';
+      return;
+    }
+    // 最近 7 条：最新的在前
+    state.history.slice().reverse().forEach(function (h) {
+      const chip = document.createElement("span");
+      chip.className = "history-chip";
+      const m = MOODS[h.mood], w = WEATHERS[h.weather];
+      const t = new Date(h.ts);
+      const time = isNaN(t.getTime()) ? "" : (t.getHours() + ":" + String(t.getMinutes()).padStart(2, "0"));
+      chip.innerHTML = '<span class="swatch" style="background:' + w.dot + '"></span>' +
+        m.label + " · " + w.label + (time ? " " + time : "");
+      list.appendChild(chip);
+    });
+  }
+
+  function renderGoals(justDoneId) {
+    const list = el("goalList");
+    list.innerHTML = "";
+    if (!state.goals.length) {
+      list.innerHTML = '<li class="goal-empty">还没有小目标，写一个吧</li>';
+    } else {
+      state.goals.forEach(function (g) {
+        const li = document.createElement("li");
+        li.className = "goal-item" + (g.done ? " done" : "") + (g.id === justDoneId ? " just-done" : "");
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.className = "goal-check"; cb.checked = g.done;
+        cb.addEventListener("change", function () { toggleGoal(g.id); });
+        const span = document.createElement("span");
+        span.className = "goal-text"; span.textContent = g.text;
+        const del = document.createElement("button");
+        del.type = "button"; del.className = "goal-del"; del.textContent = "×";
+        del.title = "删除目标"; del.setAttribute("aria-label", "删除目标");
+        del.addEventListener("click", function () { removeGoal(g.id); });
+        li.appendChild(cb); li.appendChild(span); li.appendChild(del);
+        list.appendChild(li);
+      });
+    }
+    const total = state.goals.length;
+    const done = state.goals.filter(function (g) { return g.done; }).length;
+    el("goalProgress").textContent = done + " / " + total;
+    el("progressFill").style.width = (total ? (done / total * 100) : 0) + "%";
+  }
+
+  function renderCatTabs() {
+    const tabs = el("catTabs");
+    tabs.innerHTML = "";
+    Object.keys(CATEGORIES).forEach(function (cat) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cat-tab" + (cat === activeCategory ? " active" : "");
+      btn.textContent = CATEGORIES[cat].label;
+      btn.dataset.cat = cat;
+      btn.addEventListener("click", function () { activeCategory = cat; renderCatTabs(); renderWardrobe(); });
+      tabs.appendChild(btn);
+    });
+  }
+
+  function renderWardrobe() {
+    const grid = el("wardrobeGrid");
+    grid.innerHTML = "";
+    const cat = activeCategory;
+    CATEGORIES[cat].items.forEach(function (itemId) {
+      const key = "clothing/" + cat + "/" + itemId + ".png";
+      const fileName = itemId + ".png";
+      const info = assetInfo(key);
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "wardrobe-item" + (state.outfit[cat] === itemId ? " active" : "");
+      item.dataset.cat = cat; item.dataset.item = itemId;
+      item.innerHTML =
+        '<div class="wardrobe-swatch" data-cat="' + cat + '"><span class="slot">' + slotHTML(key) + '</span></div>' +
+        '<div class="wardrobe-name">' + info.name + '</div>' +
+        '<span class="wardrobe-file">' + fileName + '</span>';
+      item.addEventListener("click", function () { wearItem(cat, itemId); });
+      grid.appendChild(item);
+    });
+    bindImageFallbacks(grid);
+  }
+
+  function renderAll() {
+    renderScene();
+    renderFigure();
+    renderMoods();
+    renderHistory();
+    renderGoals();
+    renderCatTabs();
+    renderWardrobe();
+    bindImageFallbacks(document); // 覆盖静态图片（如目标图标）
+  }
+
+  /* =====================================================================
+     交互动作
+     ===================================================================== */
+  function selectMood(mood) {
+    if (!MOODS[mood]) return;
+    state.mood = mood;
+    state.weather = MOOD_WEATHER_MAP[mood];
+    // 每次选择写入一条历史，最多保留最近 7 条
+    state.history.push({ mood: mood, weather: state.weather, ts: Date.now() });
+    if (state.history.length > MAX_HISTORY) state.history = state.history.slice(-MAX_HISTORY);
+    saveState();
+    renderScene();
+    renderMoods();
+    renderHistory();
+  }
+
+  function wearItem(cat, itemId) {
+    if (!CATEGORIES[cat] || CATEGORIES[cat].items.indexOf(itemId) === -1) return;
+    state.outfit[cat] = itemId;
+    saveState();
+    renderFigure();
+    renderWardrobe();
+  }
+
+  function randomOutfit() {
+    Object.keys(CATEGORIES).forEach(function (cat) {
+      const items = CATEGORIES[cat].items;
+      state.outfit[cat] = items[Math.floor(Math.random() * items.length)];
+    });
+    saveState();
+    renderFigure();
+    renderWardrobe();
+  }
+
+  function resetOutfit() {
+    // 只重置服装，不清空心情历史和小目标
+    state.outfit = Object.assign({}, DEFAULT_OUTFIT);
+    saveState();
+    renderFigure();
+    renderWardrobe();
+  }
+
+  function addGoal(text) {
+    text = text.trim();
+    if (!text) return;
+    state.goals.push({ id: "g_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), text: text, done: false });
+    saveState();
+    renderGoals();
+  }
+
+  function toggleGoal(id) {
+    let justDone = null;
+    state.goals.forEach(function (g) {
+      if (g.id === id) { g.done = !g.done; if (g.done) justDone = id; }
+    });
+    saveState();
+    renderGoals(justDone);
+    if (justDone) playDoneTone();
+  }
+
+  function removeGoal(id) {
+    // 二次确认，避免误删
+    if (!window.confirm("确定删除这个小目标吗？")) return;
+    state.goals = state.goals.filter(function (g) { return g.id !== id; });
+    saveState();
+    renderGoals();
+  }
+
+  /* =====================================================================
+     天气粒子引擎（Canvas 代码生成，不使用图片）
+     ===================================================================== */
+  const canvas = el("particles");
+  const ctx = canvas.getContext("2d");
+  let particleType = "sunny";
+  let particles = [];
+  let cw = 0, ch = 0, rafId = null;
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    cw = rect.width; ch = rect.height;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initParticles();
+  }
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function makeParticle() {
+    const t = particleType;
+    if (t === "sunny")  return { x: rand(0, cw), y: rand(0, ch), r: rand(2, 6), vy: rand(-0.35, -0.08), a: rand(.3, .8), phase: rand(0, 6.28) };
+    if (t === "cloudy") return { x: rand(-100, cw), y: rand(20, ch * 0.45), w: rand(90, 180), h: rand(26, 46), vx: rand(.12, .35), a: rand(.22, .5) };
+    if (t === "rainy")  return { x: rand(0, cw), y: rand(-ch, ch), len: rand(10, 20), vy: rand(6, 11), vx: rand(-1.4, -0.6), a: rand(.35, .7) };
+    if (t === "foggy")  return { x: rand(-cw, cw), y: rand(ch * 0.15, ch * 0.85), w: rand(cw * 0.5, cw), h: rand(40, 90), vx: rand(.15, .4), a: rand(.08, .2) };
+    if (t === "sunset") return { x: rand(0, cw), y: rand(0, ch), r: rand(18, 60), vy: rand(-0.2, 0.15), vx: rand(-0.25, 0.25), a: rand(.08, .22), hue: rand(12, 42) };
+    /* snowy */
+    return { x: rand(0, cw), y: rand(-ch, ch), r: rand(1.5, 4.2), vy: rand(.6, 1.8), vx: rand(-.4, .4), a: rand(.5, .95), phase: rand(0, 6.28) };
+  }
+
+  function initParticles() {
+    const count = { sunny: 42, cloudy: 7, rainy: 90, foggy: 8, sunset: 26, snowy: 70 }[particleType] || 40;
+    particles = [];
+    for (let i = 0; i < count; i++) particles.push(makeParticle());
+  }
+
+  function setParticleType(type) {
+    if (type === particleType && particles.length) return;
+    particleType = type;
+    initParticles();
+  }
+
+  function drawFrame() {
+    ctx.clearRect(0, 0, cw, ch);
+    const t = particleType;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (t === "sunny") {
+        p.y += p.vy; p.phase += 0.02;
+        if (p.y < -10) { p.y = ch + 10; p.x = rand(0, cw); }
+        const tw = 0.6 + 0.4 * Math.sin(p.phase);
+        ctx.fillStyle = "rgba(255, 196, 92, " + (p.a * tw) + ")";
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      } else if (t === "cloudy") {
+        p.x += p.vx;
+        if (p.x - p.w > cw) p.x = -p.w;
+        ctx.fillStyle = "rgba(255, 255, 255, " + p.a + ")";
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.w / 2, p.h / 2, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x - p.w / 4, p.y + 6, p.w / 3, p.h / 2.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x + p.w / 4, p.y + 6, p.w / 3, p.h / 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (t === "rainy") {
+        p.y += p.vy; p.x += p.vx;
+        if (p.y > ch + 20) { p.y = -20; p.x = rand(0, cw + 40); }
+        ctx.strokeStyle = "rgba(110, 155, 195, " + p.a + ")";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.vx * 2, p.y + p.len); ctx.stroke();
+      } else if (t === "foggy") {
+        p.x += p.vx;
+        if (p.x - p.w > cw) p.x = -p.w;
+        const g = ctx.createLinearGradient(p.x - p.w / 2, 0, p.x + p.w / 2, 0);
+        g.addColorStop(0, "rgba(255,255,255,0)");
+        g.addColorStop(.5, "rgba(255,255,255," + p.a + ")");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(p.x - p.w / 2, p.y, p.w, p.h);
+      } else if (t === "sunset") {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < -80) p.x = cw + 80; if (p.x > cw + 80) p.x = -80;
+        if (p.y < -80) p.y = ch + 80; if (p.y > ch + 80) p.y = -80;
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+        g.addColorStop(0, "rgba(255, 150, 100, " + p.a + ")");
+        g.addColorStop(1, "rgba(255, 180, 130, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      } else { /* snowy */
+        p.y += p.vy; p.phase += 0.03; p.x += p.vx + Math.sin(p.phase) * .5;
+        if (p.y > ch + 10) { p.y = -10; p.x = rand(0, cw); }
+        ctx.fillStyle = "rgba(255, 255, 255, " + p.a + ")";
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    rafId = requestAnimationFrame(drawFrame);
+  }
+
+  /* =====================================================================
+     事件绑定与初始化
+     ===================================================================== */
+  function bindEvents() {
+    el("goalForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      const input = el("goalInput");
+      addGoal(input.value);
+      input.value = "";
+      input.focus();
+    });
+    el("randomBtn").addEventListener("click", randomOutfit);
+    el("resetBtn").addEventListener("click", resetOutfit);
+    el("clearHistoryBtn").addEventListener("click", function () {
+      if (!state.history.length) return;
+      if (!window.confirm("确定清空心情历史吗？当前心情会保留。")) return;
+      state.history = [];
+      saveState();
+      renderHistory();
+    });
+    window.addEventListener("resize", resizeCanvas);
+  }
+
+  function init() {
+    loadState();
+    bindEvents();
+    renderAll();
+    resizeCanvas();
+    if (rafId) cancelAnimationFrame(rafId);
+    drawFrame();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
